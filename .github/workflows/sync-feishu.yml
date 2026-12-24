@@ -1,0 +1,49 @@
+name: Sync Feishu Launch Plan
+
+on:
+  schedule:
+    # UTC 偶点整 = 北京时间 08:00 / 10:00 / ... / 06:00（每 2 小时）
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [feishu-change]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-feishu-launch-plan
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Pull latest records from Feishu Bitable
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_APP_TOKEN: ${{ secrets.FEISHU_APP_TOKEN }}
+          FEISHU_TABLE_ID: ${{ secrets.FEISHU_TABLE_ID }}
+        run: python sync_feishu.py
+
+      - name: Commit updated data
+        run: |
+          if git diff --quiet -- docs/schedule_data.json; then
+            echo "No data change, skip commit."
+            exit 0
+          fi
+          git config user.name "ito-launch-sync-bot"
+          git config user.email "ito-launch-sync-bot@users.noreply.github.com"
+          git add docs/schedule_data.json
+          git commit -m "chore: sync feishu launch plan $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
